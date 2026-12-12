@@ -16,29 +16,33 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Extract Project
+        shell: bash
         run: |
-          ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" -type f | head -n 1)
+          set -e
+
+          ZIP_FILE=$(find "$GITHUB_WORKSPACE" -maxdepth 1 -name "*.zip" -type f | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "Project ZIP not found!"
+            echo "ERROR: ZIP file not found"
             exit 1
           fi
 
-          mkdir -p extracted
-          unzip -oq "$ZIP_FILE" -d extracted
+          mkdir -p "$GITHUB_WORKSPACE/extracted"
+          unzip -oq "$ZIP_FILE" -d "$GITHUB_WORKSPACE/extracted"
 
-          PROJECT_FILE=$(find extracted -name project.godot -type f | head -n 1)
+          PROJECT_FILE=$(find "$GITHUB_WORKSPACE/extracted" -name project.godot -type f | head -n 1)
 
           if [ -z "$PROJECT_FILE" ]; then
-            echo "project.godot not found!"
+            echo "ERROR: project.godot not found"
             exit 1
           fi
 
-          PROJECT_DIR="$(dirname "$PROJECT_FILE")"
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          PROJECT_DIR=$(realpath "$PROJECT_DIR")
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Project directory: $PROJECT_DIR"
+          echo "Found project: $PROJECT_DIR"
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -47,7 +51,10 @@ jobs:
           java-version: '17'
 
       - name: Install Android SDK
+        shell: bash
         run: |
+          set -e
+
           mkdir -p "$HOME/android-sdk/cmdline-tools"
 
           wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O tools.zip
@@ -76,7 +83,7 @@ jobs:
           use-dotnet: false
           include-templates: true
 
-      - name: Configure Godot
+      - name: Configure Godot Android
         run: |
           mkdir -p "$HOME/.config/godot"
 
@@ -88,8 +95,11 @@ jobs:
           export/android/java_sdk_path = "$JAVA_HOME"
           EOF
 
-      - name: Prepare Project
+      - name: Configure Project
+        shell: bash
         run: |
+          set -e
+
           cd "$PROJECT_DIR"
 
           test -f project.godot
@@ -103,29 +113,25 @@ jobs:
             sed -i '/^\[application\]/a run/main_scene="res://Scenes/Main.tscn"' project.godot
           fi
 
-          echo "Project prepared."
-
       - name: Import Project
         run: |
           godot --headless --editor --path "$PROJECT_DIR" --import --quit
 
-      - name: Create APK
+      - name: Export APK
+        shell: bash
         run: |
-          mkdir -p "$GITHUB_WORKSPACE/build"
-          chmod 777 "$GITHUB_WORKSPACE/build"
+          set -e
+
+          OUTPUT_DIR="$GITHUB_WORKSPACE/build"
+          mkdir -p "$OUTPUT_DIR"
 
           cd "$PROJECT_DIR"
 
           godot --headless --path "$PROJECT_DIR" \
             --export-debug "Android" \
-            "$GITHUB_WORKSPACE/build/RiftboundRelicRun.apk"
+            "$OUTPUT_DIR/RiftboundRelicRun.apk"
 
-          if [ ! -s "$GITHUB_WORKSPACE/build/RiftboundRelicRun.apk" ]; then
-            echo "APK export failed!"
-            exit 1
-          fi
-
-          echo "APK created successfully!"
+          test -s "$OUTPUT_DIR/RiftboundRelicRun.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v6
