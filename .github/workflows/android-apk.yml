@@ -15,6 +15,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      - name: Locate Godot Project
+        run: |
+          PROJECT_FILE=$(find . -name project.godot -type f | head -n 1)
+
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERROR: project.godot not found anywhere!"
+            find . -maxdepth 4 -type f
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Godot project found: $PROJECT_DIR"
+
       - name: Setup Java
         uses: actions/setup-java@v5
         with:
@@ -60,10 +75,7 @@ jobs:
 
       - name: Configure Main Scene
         run: |
-          test -f project.godot || {
-            echo "ERROR: project.godot not found!"
-            exit 1
-          }
+          cd "$PROJECT_DIR"
 
           test -f Scenes/Main.tscn || {
             echo "ERROR: Scenes/Main.tscn not found!"
@@ -81,20 +93,21 @@ jobs:
             sed -i '/^\[application\]/a run/main_scene="res://Scenes/Main.tscn"' project.godot
           fi
 
-          echo "Main scene configured successfully."
+          echo "Main scene configured."
 
       - name: Import Project
         run: |
-          godot --headless --editor --path . --import --quit
+          godot --headless --editor --path "$PROJECT_DIR" --import --quit
 
       - name: Validate Project
         run: |
-          godot --headless --path . --editor --quit
+          godot --headless --path "$PROJECT_DIR" --editor --quit
 
       - name: Export Android APK
         run: |
           mkdir -p build
-          godot --headless --path . \
+
+          godot --headless --path "$PROJECT_DIR" \
             --export-debug "Android" \
             build/RiftboundRelicRun.apk
 
