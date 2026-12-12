@@ -58,9 +58,38 @@ jobs:
           export/android/java_sdk_path = "$JAVA_HOME"
           EOF
 
+      - name: Configure Main Scene
+        run: |
+          test -f project.godot || {
+            echo "ERROR: project.godot not found!"
+            exit 1
+          }
+
+          test -f Scenes/Main.tscn || {
+            echo "ERROR: Scenes/Main.tscn not found!"
+            exit 1
+          }
+
+          test -f Scripts/main.gd || {
+            echo "ERROR: Scripts/main.gd not found!"
+            exit 1
+          }
+
+          if grep -q '^run/main_scene=' project.godot; then
+            sed -i 's|^run/main_scene=.*|run/main_scene="res://Scenes/Main.tscn"|' project.godot
+          else
+            sed -i '/^\[application\]/a run/main_scene="res://Scenes/Main.tscn"' project.godot
+          fi
+
+          echo "Main scene configured successfully."
+
       - name: Import Project
         run: |
-          godot --headless --editor --path . --import
+          godot --headless --editor --path . --import --quit
+
+      - name: Validate Project
+        run: |
+          godot --headless --path . --editor --quit
 
       - name: Export Android APK
         run: |
