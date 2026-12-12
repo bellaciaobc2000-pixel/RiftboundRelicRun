@@ -15,30 +15,30 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Extract Godot Project
+      - name: Extract Project
         run: |
-          ZIP_FILE=$(find . -maxdepth 1 -type f -name "*.zip" | head -n 1)
+          ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" -type f | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: ZIP file not found!"
+            echo "Project ZIP not found!"
             exit 1
           fi
 
           mkdir -p extracted
-          unzip -q "$ZIP_FILE" -d extracted
+          unzip -oq "$ZIP_FILE" -d extracted
 
           PROJECT_FILE=$(find extracted -name project.godot -type f | head -n 1)
 
           if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: project.godot not found!"
-            find extracted -maxdepth 5 -type f
+            echo "project.godot not found!"
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          PROJECT_DIR="$(dirname "$PROJECT_FILE")"
+
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Project: $PROJECT_DIR"
+          echo "Project directory: $PROJECT_DIR"
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -69,14 +69,14 @@ jobs:
             "platforms;android-36" \
             "build-tools;36.1.0"
 
-      - name: Setup Godot 4.8
+      - name: Setup Godot
         uses: chickensoft-games/setup-godot@v2
         with:
           version: 4.8.0
           use-dotnet: false
           include-templates: true
 
-      - name: Configure Android Environment
+      - name: Configure Godot
         run: |
           mkdir -p "$HOME/.config/godot"
 
@@ -88,13 +88,11 @@ jobs:
           export/android/java_sdk_path = "$JAVA_HOME"
           EOF
 
-          adb start-server
-          adb devices
-
-      - name: Configure Project
+      - name: Prepare Project
         run: |
           cd "$PROJECT_DIR"
 
+          test -f project.godot
           test -f Scenes/Main.tscn
           test -f Scripts/main.gd
           test -f export_presets.cfg
@@ -105,27 +103,33 @@ jobs:
             sed -i '/^\[application\]/a run/main_scene="res://Scenes/Main.tscn"' project.godot
           fi
 
-          mkdir -p build
-
-          echo "Project configured."
+          echo "Project prepared."
 
       - name: Import Project
         run: |
           godot --headless --editor --path "$PROJECT_DIR" --import --quit
 
-      - name: Export Android APK
+      - name: Create APK
         run: |
-          mkdir -p "$PROJECT_DIR/build"
+          mkdir -p "$GITHUB_WORKSPACE/build"
+          chmod 777 "$GITHUB_WORKSPACE/build"
+
+          cd "$PROJECT_DIR"
 
           godot --headless --path "$PROJECT_DIR" \
             --export-debug "Android" \
-            "$PROJECT_DIR/build/RiftboundRelicRun.apk"
+            "$GITHUB_WORKSPACE/build/RiftboundRelicRun.apk"
 
-          test -s "$PROJECT_DIR/build/RiftboundRelicRun.apk"
+          if [ ! -s "$GITHUB_WORKSPACE/build/RiftboundRelicRun.apk" ]; then
+            echo "APK export failed!"
+            exit 1
+          fi
+
+          echo "APK created successfully!"
 
       - name: Upload APK
         uses: actions/upload-artifact@v6
         with:
           name: RiftboundRelicRun-APK
-          path: ${{ env.PROJECT_DIR }}/build/RiftboundRelicRun.apk
+          path: build/RiftboundRelicRun.apk
           if-no-files-found: error
