@@ -20,11 +20,9 @@ jobs:
           ZIP_FILE=$(find . -maxdepth 1 -type f -name "*.zip" | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP not found!"
+            echo "ERROR: ZIP file not found!"
             exit 1
           fi
-
-          echo "Found ZIP: $ZIP_FILE"
 
           mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
@@ -32,17 +30,15 @@ jobs:
           PROJECT_FILE=$(find extracted -name project.godot -type f | head -n 1)
 
           if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: project.godot not found inside ZIP!"
-            echo "ZIP contents:"
+            echo "ERROR: project.godot not found!"
             find extracted -maxdepth 5 -type f
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
-
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Godot project: $PROJECT_DIR"
+          echo "Project: $PROJECT_DIR"
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -80,7 +76,7 @@ jobs:
           use-dotnet: false
           include-templates: true
 
-      - name: Configure Godot Android
+      - name: Configure Android Environment
         run: |
           mkdir -p "$HOME/.config/godot"
 
@@ -92,20 +88,16 @@ jobs:
           export/android/java_sdk_path = "$JAVA_HOME"
           EOF
 
-      - name: Configure Main Scene
+          adb start-server
+          adb devices
+
+      - name: Configure Project
         run: |
           cd "$PROJECT_DIR"
 
-          if [ ! -f "Scenes/Main.tscn" ]; then
-            echo "ERROR: Scenes/Main.tscn not found!"
-            find . -maxdepth 4 -type f
-            exit 1
-          fi
-
-          if [ ! -f "Scripts/main.gd" ]; then
-            echo "ERROR: Scripts/main.gd not found!"
-            exit 1
-          fi
+          test -f Scenes/Main.tscn
+          test -f Scripts/main.gd
+          test -f export_presets.cfg
 
           if grep -q '^run/main_scene=' project.godot; then
             sed -i 's|^run/main_scene=.*|run/main_scene="res://Scenes/Main.tscn"|' project.godot
@@ -113,32 +105,27 @@ jobs:
             sed -i '/^\[application\]/a run/main_scene="res://Scenes/Main.tscn"' project.godot
           fi
 
-          echo "Main scene configured successfully."
+          mkdir -p build
+
+          echo "Project configured."
 
       - name: Import Project
         run: |
           godot --headless --editor --path "$PROJECT_DIR" --import --quit
 
-      - name: Validate Project
-        run: |
-          godot --headless --path "$PROJECT_DIR" --editor --quit
-
       - name: Export Android APK
         run: |
-          mkdir -p build
+          mkdir -p "$PROJECT_DIR/build"
 
           godot --headless --path "$PROJECT_DIR" \
             --export-debug "Android" \
-            build/RiftboundRelicRun.apk
+            "$PROJECT_DIR/build/RiftboundRelicRun.apk"
 
-          if [ ! -f build/RiftboundRelicRun.apk ]; then
-            echo "ERROR: APK export failed!"
-            exit 1
-          fi
+          test -s "$PROJECT_DIR/build/RiftboundRelicRun.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v6
         with:
           name: RiftboundRelicRun-APK
-          path: build/RiftboundRelicRun.apk
+          path: ${{ env.PROJECT_DIR }}/build/RiftboundRelicRun.apk
           if-no-files-found: error
